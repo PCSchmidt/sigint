@@ -1,0 +1,41 @@
+Environment — never commit
+.env
+.env.local
+.env.*.local
+Python
+pycache/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+Virtual environments
+.venv/
+venv/
+env/
+ENV/
+Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+OS
+.DS_Store
+Thumbs.db
+Docker
+*.log
+Playwright / CloakBrowser artifacts
+playwright-report/
+test-results/
+screenshots/
+Syntaris — memory files are committed (they are the persistent state)
+Do NOT add MEMORY_*.md to .gitignore

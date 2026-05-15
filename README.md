@@ -1,2 +1,238 @@
-# sigint
+# SkySigint
+
 Stealth aviation intelligence pipeline. CloakBrowser-powered FastAPI microservice that scrapes protected aviation portals (NOTAM, ATIS, aircraft registry, live tracks) with bot-detection resistance, fingerprint-stable sessions, and scheduled ingestion into a shared data layer feeding AeroIntel.
+
+---
+
+## Architecture Overview
+
+SkySigint is a **one-way dependency into AeroIntel**. It writes enriched aviation records into a shared Postgres/Redis data layer that AeroIntel already reads from. AeroIntel has zero knowledge that SkySigint exists — if SkySigint goes down, AeroIntel degrades gracefully to its existing open API feeds.
+
+```
+┌─────────────────────────────────────────┐
+│              Railway Project            │
+│                                         │
+│  ┌─────────────┐    ┌────────────────┐  │
+│  │  cloakserve │    │  skysigint-api │  │
+│  │  CDP :9222  │◄───│  FastAPI :8000 │  │
+│  └─────────────┘    └───────┬────────┘  │
+│                             │           │
+└─────────────────────────────┼───────────┘
+                              │ writes
+                    ┌─────────▼──────────┐
+                    │  Shared Data Layer  │
+                    │  Postgres + Redis   │
+                    └─────────┬──────────┘
+                              │ reads
+                    ┌─────────▼──────────┐
+                    │     AeroIntel      │
+                    │  (separate repo)   │
+                    └────────────────────┘
+```
+
+**CloakBrowser** runs as a persistent `cloakserve` CDP server. All scraper modules connect via `playwright.chromium.connect_over_cdp("http://localhost:9222")` — never per-request browser launches.
+
+---
+
+## Data Sources
+
+| Source | Data Type | Interval | Bot Risk | Proxy Required |
+|---|---|---|---|---|
+| FAA NOTAM (notams.aim.faa.gov) | NOTAM / TFR records | 15 min | Low | No |
+| FAA N-Number (registry.faa.gov) | Aircraft registration | On-demand | Low | No |
+| NWS Aviation (aviationweather.gov) | SIGMET / AIRMET / TAF | 10 min | Low | No |
+| AirNav (airnav.com) | Airport / FBO data | 4 hr | Medium | Optional |
+| FlightAware (flightaware.com) | Track data / delays | 30 min | High | Yes |
+| Flightradar24 (flightradar24.com) | Live positions | 30 min | High | Yes |
+
+Government sources are built first (low bot risk, zero ethical ambiguity). Commercial sources are added after the pipeline is proven.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Scraper runtime | CloakBrowser + Playwright async API |
+| API framework | FastAPI (Python 3.11+) |
+| Scheduler | APScheduler (AsyncIOScheduler) |
+| Data store | Postgres + Redis (shared with AeroIntel) |
+| Containerization | Docker (cloakserve + skysigint-api) |
+| Deployment | Railway |
+| Build framework | Syntaris (gate-enforced, reflexion-backed) |
+
+---
+
+## Prerequisites
+
+Before running anything locally:
+
+### 1. Clone CloakBrowser
+
+```bash
+git clone https://github.com/PCSchmidt/CloakBrowser.git
+cd CloakBrowser
+# Follow CloakBrowser install instructions to build cloakserve
+```
+
+### 2. Install Syntaris into this project
+
+```bash
+# From this project root (Windows)
+bash C:\Users\pchri\Syntaris\install.sh
+
+# Verify install
+bash C:\Users\pchri\Syntaris\syntaris-doctor.sh
+```
+
+### 3. Configure environment
+
+```bash
+cp .env.example .env
+# Fill in DATABASE_URL, REDIS_URL, CLOAK_CDP_URL, and proxy credentials
+```
+
+### 4. Start the CDP server
+
+```bash
+# From CloakBrowser directory
+cloakserve --port 9222
+```
+
+### 5. Start the API
+
+```bash
+cd skysigint
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+### 6. Verify
+
+```bash
+curl http://localhost:8000/health
+# Should return {"status": "ok", "cloakserve": "connected"}
+```
+
+---
+
+## Docker (Recommended for Deployment)
+
+```bash
+cd docker
+docker-compose up --build
+```
+
+This starts both `cloakserve` (internal port 9222) and `skysigint-api` (port 8000).
+
+---
+
+## Environment Variables
+
+```bash
+# CDP connection
+CLOAK_CDP_URL=http://localhost:9222
+
+# Shared data layer (must match AeroIntel's connection strings)
+DATABASE_URL=postgresql://user:pass@host:5432/aerointel
+REDIS_URL=redis://host:6379
+
+# Proxy (required for high bot-risk sources)
+PROXY_URL=
+PROXY_USER=
+PROXY_PASS=
+
+# Scraper behavior
+SCRAPE_ENABLED=true
+LOG_LEVEL=INFO
+```
+
+---
+
+## Build Framework — Syntaris Gates
+
+This project uses [Syntaris](https://github.com/PCSchmidt/Syntaris) for gate-enforced,
+reflexion-backed development. Gates are mechanically enforced via shell hooks — not suggestions.
+
+```
+CONFIRMED
+    ↓
+[Gate 1] CONTRACT.md + DATA_SOURCES.md exist and approved
+    ↓
+[Gate 2] scraper_schema.py complete — schema locked before any scraper code written
+    ↓
+[Gate 3] pytest passes for all test_scrapers/ modules
+    ↓
+[Gate 4] /health returns 200 with cloakserve connected
+    ↓
+[Gate 5] AeroIntel dashboard shows SkySigint-sourced records
+    ↓
+GO — deploy to Railway
+```
+
+When working in Claude Code (VSCode), always begin a session with `/start`.
+Syntaris reconstructs state from memory files and tells you where the last session ended.
+
+---
+
+## Project Structure
+
+```
+skysigint/
+├── .claude/                    # Syntaris hooks and skills
+├── core/                       # Syntaris foundation files
+│   ├── CONTRACT.md
+│   ├── SPEC.md
+│   ├── SPEC_GATES.md
+│   ├── DATA_SOURCES.md
+│   ├── DECISIONS.md
+│   ├── ERRORS.md
+│   └── MEMORY_*.md
+├── app/
+│   ├── main.py
+│   ├── scheduler.py
+│   ├── config.py
+│   ├── scrapers/
+│   │   ├── base.py
+│   │   ├── faa_notam.py
+│   │   ├── aircraft_reg.py
+│   │   ├── airport_atis.py
+│   │   └── nws_aviation.py
+│   ├── models/
+│   │   └── scraper_schema.py
+│   ├── storage/
+│   │   ├── redis_writer.py
+│   │   └── postgres_writer.py
+│   └── api/
+│       ├── health.py
+│       └── status.py
+├── tests/
+├── docker/
+│   ├── Dockerfile
+│   ├── Dockerfile.cloak
+│   └── docker-compose.yml
+├── docs/
+│   └── ARCHITECTURE.md
+├── .env.example
+├── pyproject.toml
+├── requirements.txt
+├── CLAUDE.md                   # Claude Code session context
+└── README.md
+```
+
+---
+
+## Related Projects
+
+| Project | Role |
+|---|---|
+| [AeroIntel](https://github.com/PCSchmidt/aerointel) | Consumer of SkySigint's data layer |
+| [CloakBrowser](https://github.com/PCSchmidt/CloakBrowser) | Stealth Chromium runtime |
+| [Syntaris](https://github.com/PCSchmidt/Syntaris) | Build framework |
+| GhostResearcher *(planned)* | Agentic research engine — shares CDP infrastructure pattern |
+
+---
+
+## License
+
+MIT

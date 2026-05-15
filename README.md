@@ -6,7 +6,7 @@ Stealth aviation intelligence pipeline. CloakBrowser-powered FastAPI microservic
 
 ## Architecture Overview
 
-SkySigint is a **one-way dependency into AeroIntel**. It writes enriched aviation records into a shared Postgres/Redis data layer that AeroIntel already reads from. AeroIntel has zero knowledge that SkySigint exists — if SkySigint goes down, AeroIntel degrades gracefully to its existing open API feeds.
+**SkySigint owns its own database** (DEC-006). It exposes REST APIs that AeroIntel can optionally call. This is a true microservice pattern with zero coupling — each service owns its own data, AeroIntel stores data in-memory, and SkySigint provides enrichment APIs on-demand.
 
 ```
 ┌─────────────────────────────────────────┐
@@ -17,18 +17,24 @@ SkySigint is a **one-way dependency into AeroIntel**. It writes enriched aviatio
 │  │  CDP :9222  │◄───│  FastAPI :8000 │  │
 │  └─────────────┘    └───────┬────────┘  │
 │                             │           │
+│                    ┌────────▼────────┐  │
+│                    │  SkySigint DB   │  │
+│                    │ Postgres+Redis  │  │
+│                    └────────┬────────┘  │
+│                             │           │
 └─────────────────────────────┼───────────┘
-                              │ writes
-                    ┌─────────▼──────────┐
-                    │  Shared Data Layer  │
-                    │  Postgres + Redis   │
-                    └─────────┬──────────┘
-                              │ reads
+                              │ API calls
                     ┌─────────▼──────────┐
                     │     AeroIntel      │
                     │  (separate repo)   │
+                    │  (in-memory data)  │
                     └────────────────────┘
 ```
+
+**SkySigint APIs:**
+- `GET /api/notams` — recent NOTAMs and TFRs
+- `GET /api/aircraft/{n_number}` — FAA aircraft registration lookup
+- `GET /api/weather/{facility}` — aviation weather (SIGMET, AIRMET, TAF)
 
 **CloakBrowser** runs as a persistent `cloakserve` CDP server. All scraper modules connect via `playwright.chromium.connect_over_cdp("http://localhost:9222")` — never per-request browser launches.
 
@@ -133,11 +139,11 @@ This starts both `cloakserve` (internal port 9222) and `skysigint-api` (port 800
 # CDP connection
 CLOAK_CDP_URL=http://localhost:9222
 
-# Shared data layer (must match AeroIntel's connection strings)
-DATABASE_URL=postgresql://user:pass@host:5432/aerointel
-REDIS_URL=redis://host:6379
+# SkySigint's own database (Railway URLs configured)
+DATABASE_URL=postgresql://postgres:...@yamanote.proxy.rlwy.net:20101/railway
+REDIS_URL=redis://default:...@yamabiko.proxy.rlwy.net:17381
 
-# Proxy (required for high bot-risk sources)
+# Proxy (required for high bot-risk sources, post-v1.0)
 PROXY_URL=
 PROXY_USER=
 PROXY_PASS=
@@ -149,29 +155,37 @@ LOG_LEVEL=INFO
 
 ---
 
-## Build Framework — Syntaris Gates
+## Build Framework — Blueprint v11 Gates
 
-This project uses [Syntaris](https://github.com/PCSchmidt/Syntaris) for gate-enforced,
+This project uses [Blueprint v11](https://github.com/PCSchmidt/Syntaris) for gate-enforced,
 reflexion-backed development. Gates are mechanically enforced via shell hooks — not suggestions.
 
+**Current Status:** ✅ Gate 1 (v0.1.0 - Schema Lock) **DONE**
+
 ```
-CONFIRMED
+SCOPE CONFIRMED
     ↓
-[Gate 1] CONTRACT.md + DATA_SOURCES.md exist and approved
+[Gate 0] v0.0.0 — Foundation + Contract ✅ DONE
     ↓
-[Gate 2] scraper_schema.py complete — schema locked before any scraper code written
+[Gate 1] v0.1.0 — Schema Lock ✅ DONE (scraper_schema.py complete, 33 tests passing)
     ↓
-[Gate 3] pytest passes for all test_scrapers/ modules
+[Gate 2] v0.2.0 — Base Scraper + Health Check (NEXT)
     ↓
-[Gate 4] /health returns 200 with cloakserve connected
+[Gate 3] v0.3.0 — First Scraper + Storage
     ↓
-[Gate 5] AeroIntel dashboard shows SkySigint-sourced records
+[Gate 4] v0.4.0 — Remaining Government Scrapers
     ↓
-GO — deploy to Railway
+[Gate 5] v0.5.0 — API Endpoints
+    ↓
+[Gate 6] v0.6.0 — Docker Build
+    ↓
+[Gate 7] v1.0.0 Internal GA — Railway Deployment + Integration
 ```
 
+**Total estimated effort:** 44-68 hours (2.0x calibration multiplier)
+
 When working in Claude Code (VSCode), always begin a session with `/start`.
-Syntaris reconstructs state from memory files and tells you where the last session ended.
+Blueprint reconstructs state from memory files and tells you where the last session ended.
 
 ---
 
@@ -180,33 +194,40 @@ Syntaris reconstructs state from memory files and tells you where the last sessi
 ```
 skysigint/
 ├── .claude/                    # Syntaris hooks and skills
-├── core/                       # Syntaris foundation files
+├── core/                       # Blueprint v11 foundation files
 │   ├── CONTRACT.md
 │   ├── SPEC.md
-│   ├── SPEC_GATES.md
-│   ├── DATA_SOURCES.md
+│   ├── VERSION_ROADMAP.md
 │   ├── DECISIONS.md
+│   ├── TESTS.md
+│   ├── CHANGELOG.md
+│   ├── TIMELOG.md
 │   ├── ERRORS.md
+│   ├── PLANS.md
 │   └── MEMORY_*.md
 ├── app/
-│   ├── main.py
-│   ├── scheduler.py
-│   ├── config.py
+│   ├── main.py                 (Gate 5)
+│   ├── scheduler.py            (Gate 3)
+│   ├── config.py               (Gate 2)
 │   ├── scrapers/
-│   │   ├── base.py
-│   │   ├── faa_notam.py
-│   │   ├── aircraft_reg.py
-│   │   ├── airport_atis.py
-│   │   └── nws_aviation.py
+│   │   ├── base.py             ✅ (Gate 2)
+│   │   ├── faa_notam.py        (Gate 3)
+│   │   ├── aircraft_reg.py     (Gate 4)
+│   │   └── nws_aviation.py     (Gate 4)
 │   ├── models/
-│   │   └── scraper_schema.py
+│   │   └── scraper_schema.py   ✅ (Gate 1 complete)
 │   ├── storage/
-│   │   ├── redis_writer.py
-│   │   └── postgres_writer.py
+│   │   ├── redis_writer.py     (Gate 3)
+│   │   └── postgres_writer.py  (Gate 3)
 │   └── api/
-│       ├── health.py
-│       └── status.py
+│       ├── health.py           (Gate 5)
+│       ├── status.py           (Gate 5)
+│       ├── notams.py           (Gate 5)
+│       ├── aircraft.py         (Gate 5)
+│       └── weather.py          (Gate 5)
 ├── tests/
+│   └── test_models/
+│       └── test_scraper_schema.py ✅ (33 tests passing)
 ├── docker/
 │   ├── Dockerfile
 │   ├── Dockerfile.cloak

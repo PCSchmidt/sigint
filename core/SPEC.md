@@ -6,63 +6,88 @@
 
 ## CURRENT GATE
 
-**Version:** v0.0.0  
-**Gate Name:** Foundation + Contract  
-**Status:** SCOPE CONFIRMED (proceeding to TESTS APPROVED)
+**Version:** v0.2.0  
+**Gate Name:** Base Scraper + Health Check  
+**Status:** AWAITING GO
 
 ---
 
 ## GOAL
 
-Set up project foundation and document AeroIntel's schema contract so Gate 1 (Schema Lock) can write `scraper_schema.py` correctly.
+Build BaseScraper class with CDP connection wrapper and health check before any specific scrapers are written.
 
 ---
 
 ## TASKS
 
-- [x] Copy foundation files (CONTRACT.md, VERSION_ROADMAP.md, SPEC.md, DECISIONS.md, ERRORS.md, PLANS.md) from Blueprint templates
-- [x] Document architectural decisions in DECISIONS.md (CDP server pattern, fingerprint strategy, schema drift detection, retry logic)
-- [x] Run /critical-thinker to pressure-test architecture
-- [ ] Create DATA_CONTRACT.md (document AeroIntel's Postgres tables, Redis keys, expected schema)
-- [ ] Copy DATABASE_URL from Railway Postgres Variables → local .env
-- [ ] Copy REDIS_URL from Railway Redis Variables → local .env
-- [ ] Verify .env is in .gitignore
-- [ ] Receive SCOPE CONFIRMED approval token from user
+- [ ] Write [app/scrapers/base.py](../app/scrapers/base.py)
+  - [ ] BaseScraper class with CDP connection wrapper (`playwright.chromium.connect_over_cdp`)
+  - [ ] CDP health check method (ping `http://localhost:9222/json/version`)
+  - [ ] Fingerprint seed handling (pass seed to CloakBrowser context)
+- [ ] Write [app/config.py](../app/config.py)
+  - [ ] Load env vars (`CLOAK_CDP_URL`, `DATABASE_URL`, `REDIS_URL`)
+  - [ ] Define fingerprint seeds per source (FAA_NOTAM_SEED = 42001, etc.)
+- [ ] Write [tests/test_scrapers/test_base_scraper.py](../tests/test_scrapers/test_base_scraper.py)
+- [ ] Run pytest, verify all tests pass
 
 ---
 
 ## EXIT CRITERIA
 
-1. DATA_CONTRACT.md complete and committed (documents AeroIntel's schema)
-2. .env populated with real Railway connection strings (not committed)
-3. Foundation files exist in core/ directory
-4. User types **SCOPE CONFIRMED**
+1. BaseScraper class complete
+2. Health check method tested and working
+3. pytest passes
 
 ---
 
 ## WHAT SHIPS IN THIS GATE
 
-- Foundation files (CONTRACT.md, VERSION_ROADMAP.md, SPEC.md, DECISIONS.md, ERRORS.md, PLANS.md)
-- DATA_CONTRACT.md (defines what SkySigint must write to match AeroIntel's expectations)
-- .env file locally configured (not committed)
+- BaseScraper abstract class with CDP connection handling
+- CDP health check mechanism
+- Configuration loader for environment variables
+- Fingerprint seed definitions per source
 
 ---
 
 ## WHAT DOES NOT SHIP IN THIS GATE
 
-- No application code (app/ directory created at Gate 1)
-- No scraper_schema.py yet (Gate 1)
-- No Docker images deployed to Railway (Gate 7)
+- No concrete scrapers yet (FAA NOTAM scraper starts at Gate 3)
+- No storage layer yet (postgres_writer.py, redis_writer.py at Gate 3)
+- No scheduler yet (APScheduler at Gate 3)
+
+---
+
+## COMPLETED GATES
+
+### v0.1.0 — Schema Lock (DONE 2026-05-15)
+
+**Accomplishments:**
+- ✓ Complete Pydantic schema models in [app/models/scraper_schema.py](../app/models/scraper_schema.py)
+- ✓ 33 passing tests in [tests/test_models/test_scraper_schema.py](../tests/test_models/test_scraper_schema.py)
+- ✓ No stubs, no placeholders (Gate 2 hook validated)
+- ✓ Pydantic V2 ConfigDict used
+
+**Exit criteria met:** Schema locked before scraper code, all model tests passing.
+
+### v0.0.0 — Foundation + Contract (DONE 2026-05-15)
+
+**Accomplishments:**
+- ✓ Foundation files created (CONTRACT.md, VERSION_ROADMAP.md, DECISIONS.md, TESTS.md, etc.)
+- ✓ Railway env vars configured in .env
+- ✓ Architecture decision (DEC-006): SkySigint owns its own database, exposes APIs
+- ✓ Critical thinking applied to architecture
+
+**Exit criteria met:** Foundation established, architecture decisions locked.
 
 ---
 
 ## NEXT GATE
 
-**v0.1.0 — Schema Lock**
+**v0.3.0 — First Scraper + Storage**
 
-Write complete `scraper_schema.py` with Pydantic models (ScraperResult, NotamRecord, AircraftRecord, WeatherRecord). No stubs, no placeholders. Tests for all models. This locks the schema before any scraper code is written.
+Write FAA NOTAM scraper (inherits from BaseScraper), storage layer (postgres_writer.py, redis_writer.py), APScheduler with one job, tests for all components.
 
 ---
 
 **Last updated:** 2026-05-15  
-**Updated by:** build-rules skill
+**Updated by:** Claude Code (Gate 1 close)

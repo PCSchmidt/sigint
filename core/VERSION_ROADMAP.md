@@ -24,10 +24,10 @@ Later gates have ranges with uncertainty drivers noted.
 
 ## BUILD TYPE
 
-**INTERNAL** — Real microservice feeding AeroIntel (deployed portfolio project).
+**INTERNAL** — Standalone data service with its own database, exposing REST APIs that AeroIntel can optionally call.
 Final version: **v1.0 Internal GA**
 
-Success criteria: AeroIntel dashboard shows at least one record from each SkySigint source (FAA NOTAM, N-Number, NWS Aviation), proving end-to-end pipeline works.
+Success criteria: SkySigint APIs return data from all three sources (FAA NOTAM, N-Number, NWS Aviation). Bonus: AeroIntel successfully calls SkySigint APIs and displays the data (optional integration).
 
 ---
 
@@ -56,19 +56,18 @@ Success criteria: AeroIntel dashboard shows at least one record from each SkySig
 **Tasks:**
 
 - Copy CONTRACT.md, SPEC.md, VERSION_ROADMAP.md, ERRORS.md, PLANS.md from foundation templates
-- Open AeroIntel codebase and document schema in DATA_CONTRACT.md:
-  - Postgres tables AeroIntel reads (names, columns, types, constraints)
-  - Redis key patterns AeroIntel polls
-  - Status enums or constants expected
+- ~~Open AeroIntel codebase and document schema in DATA_CONTRACT.md~~ (OBSOLETE: AeroIntel has no database layer; SkySigint owns its own DB per DEC-006)
 - Copy DATABASE_URL from Railway Postgres Variables tab → local .env
 - Copy REDIS_URL from Railway Redis Variables tab → local .env
 - Verify .env is in .gitignore
+- Document architecture decision (DEC-006: SkySigint owns its own database, exposes APIs)
 
 **Exit criteria:**
 
-- DATA_CONTRACT.md complete and committed
+- ~~DATA_CONTRACT.md complete~~ (no longer needed - no shared schema)
 - .env populated with real Railway connection strings (not committed)
 - Foundation files exist in core/
+- Architecture decision documented (DEC-006)
 
 ---
 
@@ -126,9 +125,9 @@ Success criteria: AeroIntel dashboard shows at least one record from each SkySig
   - Extracts NOTAM/TFR data
   - Returns ScraperResult with NotamRecord list
 - Write app/storage/postgres_writer.py:
-  - Upsert records into AeroIntel's Postgres tables (per DATA_CONTRACT.md)
+  - Upsert records into SkySigint's own Postgres tables
 - Write app/storage/redis_writer.py:
-  - Write records to AeroIntel's Redis keys (per DATA_CONTRACT.md)
+  - Write records to SkySigint's own Redis keys (for caching)
 - Write app/scheduler.py:
   - APScheduler AsyncIOScheduler
   - One job: run FAA NOTAM scraper every 15 minutes
@@ -179,6 +178,15 @@ Success criteria: AeroIntel dashboard shows at least one record from each SkySig
 - Write app/api/status.py:
   - GET /status endpoint
   - Return last scrape time per source (query Postgres for most recent record timestamps)
+- Write app/api/notams.py:
+  - GET /api/notams endpoint
+  - Return recent NOTAMs from Postgres
+- Write app/api/aircraft.py:
+  - GET /api/aircraft/{n_number} endpoint
+  - Return FAA N-Number registration data
+- Write app/api/weather.py:
+  - GET /api/weather/{facility} endpoint
+  - Return aviation weather for an airport
 - Write app/main.py:
   - FastAPI app initialization
   - Include health and status routers
@@ -254,7 +262,7 @@ Success criteria: AeroIntel dashboard shows at least one record from each SkySig
 - AeroIntel dashboard shows SkySigint-sourced data from all 3 sources
 - DEPLOYMENT.md complete
 
-**Uncertainty drivers (6-10h range):** Railway reference variable wiring can be tricky; AeroIntel integration might reveal schema mismatches not caught earlier; CDP server might need memory limits tuned on Railway.
+**Uncertainty drivers (6-10h range):** Railway reference variable wiring can be tricky; API response formatting and error handling; CDP server might need memory limits tuned on Railway; optional AeroIntel integration adds variability.
 
 ---
 

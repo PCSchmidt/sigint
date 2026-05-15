@@ -36,6 +36,31 @@ Status: LOCKED
 
 ## DECISIONS LOG
 
+## DEC-006 -- SkySigint Owns Its Own Database (Architecture Change)
+Date: 2026-05-15
+Gate: v0.0.0 (Gate 0 close)
+Owner: User
+Proposed by: Claude (after discovering AeroIntel has no database layer)
+Approved by: User
+Decision: SkySigint owns its own Postgres/Redis, exposes REST APIs for AeroIntel to call. No shared database.
+Reason: AeroIntel currently stores all data in-memory (no database layer exists). Rather than modify working AeroIntel code, SkySigint becomes a standalone data service with its own database. AeroIntel can optionally call SkySigint's APIs.
+Alternatives considered:
+
+- Add Postgres/Redis to AeroIntel first, then share schema (requires modifying deployed AeroIntel, adds coupling)
+- Wait for AeroIntel to add database layer (blocks SkySigint indefinitely)
+
+Supersedes: DEC-003 (schema drift detection no longer relevant - no shared schema)
+Status: LOCKED
+
+**API Contract:**
+- SkySigint exposes: GET /api/notams, GET /api/aircraft/{n_number}, GET /api/weather/{facility}
+- AeroIntel optionally calls these endpoints when rendering aircraft details
+- If SkySigint is down, AeroIntel works normally (graceful degradation)
+
+**Why this is better:** Zero coupling, AeroIntel unchanged, true microservice pattern. Each service owns its own data.
+
+---
+
 ## DEC-005 -- CDP Retry Logic Strategy
 
 Date: 2026-05-15

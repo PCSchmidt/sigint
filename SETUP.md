@@ -77,9 +77,9 @@ DATABASE_URL and REDIS_URL are confirmed from the AeroIntel deployment.
 # CloakBrowser CDP server
 CLOAK_CDP_URL=http://localhost:9222
 
-# Shared data layer — must match AeroIntel's connection strings exactly
-DATABASE_URL=postgresql://user:pass@host:5432/dbname
-REDIS_URL=redis://host:6379
+# SkySigint's own database (Railway URLs from Railway dashboard)
+DATABASE_URL=postgresql://postgres:...@yamanote.proxy.rlwy.net:20101/railway
+REDIS_URL=redis://default:...@yamabiko.proxy.rlwy.net:17381
 
 # Proxy credentials (required for FlightAware, Flightradar24)
 # Leave blank until government sources are proven
@@ -98,21 +98,22 @@ Commit `.env.example`. Add `.env` to `.gitignore`.
 
 ---
 
-## Step 5 — Retrieve AeroIntel Data Contract
+## Step 5 — Architecture Decision (DEC-006)
 
-Before Gate 1 can close, you need the exact Postgres table names, column schemas,
-and Redis key patterns that AeroIntel currently reads from.
+**IMPORTANT ARCHITECTURE CHANGE:** After discovering that AeroIntel stores all data
+in-memory (no database layer), the architecture was changed to DEC-006:
 
-Go to your AeroIntel repo and create `docs/DATA_CONTRACT.md` there with:
-- Every table SkySigint will write to
-- Column names, types, and which columns are currently null/placeholder
-- Redis key patterns AeroIntel polls
-- Any enums or constants AeroIntel expects in those records
+**SkySigint owns its own database** (Postgres + Redis). It exposes REST APIs that
+AeroIntel can optionally call for enrichment:
+- `GET /api/notams` — recent NOTAMs and TFRs
+- `GET /api/aircraft/{n_number}` — FAA aircraft registration lookup
+- `GET /api/weather/{facility}` — aviation weather (SIGMET, AIRMET, TAF)
 
-This document is the source of truth for Gate 2 (schema lock). Without it,
-`scraper_schema.py` cannot be written correctly.
+This is a true microservice pattern with zero coupling. Each service owns its own
+data. If SkySigint is down, AeroIntel continues to work normally with its in-memory
+state.
 
-**Checkpoint:** `aerointel/docs/DATA_CONTRACT.md` exists and is complete.
+**Checkpoint:** Architecture documented in [core/DECISIONS.md](core/DECISIONS.md) as DEC-006.
 
 ---
 
@@ -214,51 +215,55 @@ Gate 1 hook validates file existence before allowing forward progress.
 
 ---
 
-## Step 10 — Gate 2: Lock the Schema Before Any Scraper Code
+## Step 10 — Gate 1 COMPLETE ✅
 
-This is the most important gate enforcement in the project.
+**Gate 1 (v0.1.0 - Schema Lock) is now DONE.**
 
-`app/models/scraper_schema.py` must be **complete** before any file in
-`app/scrapers/` is created. The schema defines what every scraper must produce.
-Writing scraper code before the schema is locked guarantees integration bugs.
+Deliverables:
+- ✅ [app/models/scraper_schema.py](app/models/scraper_schema.py) — Complete Pydantic models
+- ✅ [tests/test_models/test_scraper_schema.py](tests/test_models/test_scraper_schema.py) — 33 passing tests
+- ✅ No stubs, no placeholders, no `NotImplemented`
+- ✅ All models have comprehensive field validation
 
-The schema file must define at minimum:
+The schema defines what every scraper must produce:
 
 ```python
-# Every scraper returns one of these
 class ScraperResult(BaseModel):
-    source: str
+    source: SourceType
+    scraper_name: str
     fetched_at: datetime
-    records: list[BaseRecord]
+    records: list[NotamRecord | AircraftRecord | WeatherRecord]
     errors: list[str]
-    detection_events: int  # how many times bot detection fired this run
+    detection_events: int
 
-# Per-source record models
 class NotamRecord(BaseRecord): ...
 class AircraftRecord(BaseRecord): ...
-class AtisRecord(BaseRecord): ...
 class WeatherRecord(BaseRecord): ...
 ```
 
-Run `/testing` in Claude Code to generate tests for these models before Gate 2 closes.
-
-Gate 2 hook will fail if `scraper_schema.py` does not exist or contains
-`NotImplemented`, `pass`, or `...` stubs in required fields.
-
-**After Gate 2: you may begin writing `app/scrapers/base.py`.**
+**Next Gate (v0.2.0):** Base Scraper + Health Check
+- Write `app/scrapers/base.py` with CDP connection wrapper
+- Write `app/config.py` for environment configuration
+- CDP health check method
 
 ---
 
 ## Quick Reference: Gate Checklist
 
-| Gate | Entry Condition | Exit Artifacts | Human Token |
+**Current Status:** ✅ Gate 1 DONE | Gate 2 AWAITING GO
+
+| Version | Gate Name | Exit Criteria | Status |
 |---|---|---|---|
-| 1 | Fresh project, /start run | CONTRACT.md, SPEC.md, DATA_SOURCES.md | CONFIRMED |
-| 2 | Gate 1 closed | scraper_schema.py (complete) | SCHEMA CONFIRMED |
-| 3 | Gate 2 closed | pytest passes, all test_scrapers/ | TESTS CONFIRMED |
-| 4 | Gate 3 closed | /health returns 200, cloakserve connected | CDP CONFIRMED |
-| 5 | Gate 4 closed | AeroIntel shows SkySigint records | INTEGRATION CONFIRMED |
-| GO | Gate 5 closed | Railway deployment live | DEPLOY CONFIRMED |
+| v0.0.0 | Foundation + Contract | Foundation files, Railway env vars configured | ✅ DONE |
+| v0.1.0 | Schema Lock | scraper_schema.py complete, 33 tests passing | ✅ DONE |
+| v0.2.0 | Base Scraper + Health Check | BaseScraper class, CDP health check working | NEXT |
+| v0.3.0 | First Scraper + Storage | FAA NOTAM scraper, storage layer, scheduler | Pending |
+| v0.4.0 | Remaining Gov Scrapers | N-Number + NWS Aviation scrapers | Pending |
+| v0.5.0 | API Endpoints | /health, /status, /api/* endpoints | Pending |
+| v0.6.0 | Docker Build | Both services build via docker-compose | Pending |
+| v1.0.0 | Internal GA | Railway deployment live, APIs verified | Pending |
+
+**Total estimate:** 44-68 hours
 
 ---
 
